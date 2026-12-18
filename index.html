@@ -175,7 +175,7 @@ nav.many button{font-size:11.5px;padding:10px 1px}
 
 <script>
 'use strict';
-const SHELL_VER='2.0.6';
+const SHELL_VER='2.0.7';
 const $=i=>document.getElementById(i),E=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const fmtT=t=>new Date(t).toLocaleString('ko-KR',{hour12:false});
 const Lget=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
@@ -356,9 +356,9 @@ $('rs').onchange=async e=>{
 
 /* ───────── 계산 이력 화면 (Dexie) ───────── */
 const HK=['전체','ATE Mix','GHS 분류','가연성','검지관','가스 계산'],HF={kind:'',n:30};
-const LOADABLE={'ATE Mix':'ate','가연성':'fl','검지관':'det'};
+const LOADABLE={'ATE Mix':'ate','가연성':'fl','검지관':'det','가스 계산':'gas'};
 const rowTxt=rs=>(rs||[]).map(r=>r[0]+(r[1]===''||r[1]==null?' (잔량)':' '+r[1]+'%')).join(' + ');
-const inTxt=x=>{const i=x.input;if(!i)return '';if(Array.isArray(i.rows))return(i.method?i.method+' | ':'')+rowTxt(i.rows);return[i.q,i.conc].filter(Boolean).join(' / ')};
+const inTxt=x=>{const i=x.input;if(!i)return '';if(Array.isArray(i.rows))return(i.method?i.method+' | ':'')+rowTxt(i.rows);if(i.args){const a=i.args,L={T:'온도',P:'압력',V:'용적',Pa:'충전압력',Punit:'단위',Pkind:'압력기준',Z:'Z',stdT:'기준온도',unit:'입력단위'};return((GMODES.find(g=>g[0]===i.mode)||[0,i.mode])[1])+' | '+rowTxt(a.rows||[])+' | '+Object.entries(a).filter(([k,v])=>L[k]&&v!=='').map(([k,v])=>L[k]+'='+v).join(', ')}return[i.q,i.conc].filter(Boolean).join(' / ')};
 const pkTxt=x=>x.pk?Object.entries(x.pk).map(([i,v])=>i+'@'+v).join(', '):'';
 const histItem=x=>{const it=inTxt(x),pk=pkTxt(x),ver=x.shell?'기본 프로그램 v'+x.shell:'';
  return`<div class="hi"><div class="hh"><span class="tag k">${E(x.kind)}</span> <b>${E(x.title)}</b><div class="m">${E(fmtT(x.t))}</div></div>`+
@@ -388,6 +388,12 @@ async function histLoad(id){
  const need=LOADABLE[x.kind];if(!need||![...document.querySelectorAll('nav button')].some(b=>b.dataset.k===need))return alert('이 기능을 사용할 수 없습니다(패키지가 등록되어 있지 않습니다).');
  if(x.kind==='ATE Mix'){fillRows('ar',x.input.rows||[]);showOut('ate-out','')}
  else if(x.kind==='가연성'){if([...$('fm').options].some(o=>o.value===x.input.method))$('fm').value=x.input.method;fillRows('fr',x.input.rows||[]);showOut('fl-out','')}
+ else if(x.kind==='가스 계산'){const a=x.input.args||{},S=(id,v)=>{if(v!=null&&$(id))$(id).value=v};
+  if(GMODES.some(g=>g[0]===x.input.mode))GM=x.input.mode;fillRows('gr',a.rows||[]);
+  if(GM==='ppm'){S('gunit',a.unit);S('gt',a.T);S('gp',a.P)}
+  else if(GM==='charge'){S('gct',a.T);S('gv',a.V);S('gpa',a.Pa);S('gpu',a.Punit);S('gpk',a.Pkind);S('gt',a.stdT);S('gz',a.Z)}
+  else{S('gt',a.T);S('gp',a.P);if(GM!=='cv')S('gz',a.Z)}
+  gMode()}
  else{$('dq').value=x.input.q||'';$('dc').value=x.input.conc||'';showOut('dout','')}
  await open_(need)}
 /* CSV 내보내기: 엑셀에서 한글이 깨지지 않게 UTF-8 BOM 을 붙이고, 수식으로 해석될 수 있는 값은 앞에 ' 를 붙인다 */
@@ -415,8 +421,8 @@ async function showLog(){const l=(await logAll()).slice(-15).reverse();$('log').
 /* ───────── 엔진(Pyodide, 자체 호스팅) : IndexedDB 의 패키지를 가상 파일시스템에 적재 ───────── */
 let PY=null,ENG=null,MODS={},SELFTEST={},ENGI={ms:0,files:0},B={/* 엔진 로드 전 호출 방지용 */};
 const needs={cas:['ct.cas','ct.bridge','data.cas'],det:['ct.detector','ct.bridge'],
-             ate:['ct.ate','ct.bridge','ct.ghs','data.ghs'],fl:['ct.bridge','data.flam'],
-             gas:['ct.gas','ct.bridge','data.gas','data.cas'],
+             ate:['ct.ate','ct.bridge','ct.ghs','data.ghs','ct.cas','data.cas'],fl:['ct.bridge','data.flam'],
+             gas:['ct.gas','ct.bridge','data.gas','ct.cas','data.cas'],
              ghs:['ct.ghs','data.ghs']};
 function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error(src+' 를 불러오지 못했습니다'));document.head.append(s)})}
 async function engine(){
@@ -435,7 +441,7 @@ async function engine(){
     PY.FS.mkdirTree(dest.slice(0,dest.lastIndexOf('/')));PY.FS.writeFile(dest,bytesOf(f,p.files[f.path]));nfiles++}}
   PY.runPython('import os,sys\nos.chdir("/home/pyodide")\nos.environ["CT_GHS_DATA"]="/home/pyodide/data/data.ghs/ghs_data.json"\nif "/home/pyodide" not in sys.path: sys.path.insert(0,"/home/pyodide")');
   if(act['data.flam'])for(const d of ['','core/','db/'])PY.FS.writeFile(`/home/pyodide/gascalc/${d}__init__.py`,'');
-  try{PY.loadPackage('sqlite3').catch(()=>0)}catch(e){}
+  try{PY.loadPackage('sqlite3').catch(e=>console.warn('sqlite3 사전 적재 실패(필요할 때 다시 시도합니다):',e&&e.message))}catch(e){console.warn(e)}
   ENGI.ms=Math.round(performance.now()-t0);ENGI.files=nfiles;return true})().catch(e=>{ENG=null;PY=null;throw e});   // 실패하면 다음 시도에서 처음부터 다시 기동
  return ENG}
 async function mod(name){
@@ -624,13 +630,13 @@ function gMode(){
  document.querySelectorAll('#gas-ui .gmode').forEach(d=>{d.hidden=d.dataset.m.split(',').indexOf(GM)<0});
  const plain=GM==='ppm',box=$('gr');box.classList.toggle('plain',plain);
  [...box.children].forEach(d=>{d.querySelector('.nm').setAttribute('list',plain?'comps':'gasl');d.querySelector('.pc').placeholder=plain?'값':'%'});
- $('ghint').textContent=plain?'성분 이름과 값을 입력하세요. 물질명·CAS·화학식으로 찾을 수 없으며, 화학식만 알면 몰질량을 계산합니다.'
+ $('ghint').textContent=plain?'성분 이름과 값을 입력하세요. 물질명·CAS·화학식으로 찾을 수 있으며, 목록에 없어도 화학식만 알면 몰질량을 계산합니다. 이름은 전체를 정확히 입력하세요.'
   :GM==='charge'?'실린더 용적·충전 압력·충전 온도를 입력하고 성분(또는 혼합가스 조성)을 입력하세요. Z 를 비우면 이상기체로 계산하고 경고를 표시합니다.'
   :'성분을 2개 이상 넣고 마지막 성분의 농도를 비우면 잔량(100 − 나머지 합계)으로 계산합니다.';
  refresh('gr');gBasis();showOut('gas-out','');
 }
 init.gas=async()=>{
- const B=await mod('bridge');let names=[];try{names=JSON.parse(B.gas_names())}catch(e){}
+ const G0=await mod('gas_calc');let names=[];try{names=JSON.parse(G0.gas_names())}catch(e){console.warn('가스 성분 목록을 불러오지 못했습니다:',e&&e.message)}
  const dl=$('gasl');dl.innerHTML='';names.forEach(n=>dl.append(new Option(n)));
  await fillComps();
  $('gm').innerHTML=GMODES.map(([k,t])=>`<button type="button" data-m="${k}">${t}</button>`).join('');
