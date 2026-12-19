@@ -148,8 +148,8 @@ nav.many button{font-size:11.5px;padding:10px 1px}
     <select id="gpu"><option>MPa</option><option>bar</option><option>kPa</option><option>kgf/cm2</option><option>psi</option></select>
     <select id="gpk"><option value="abs">절대압</option><option value="gauge">게이지압</option></select></div>
   </div>
-  <div class="row"><label class="m" for="gt">기준 온도 ℃</label><input id="gt" class="c" inputmode="decimal" value="0" autocomplete="off">
-   <label class="m" for="gp">기준 압력 kPa</label><input id="gp" class="c" inputmode="decimal" value="101.325" autocomplete="off"></div>
+  <div class="row"><label class="m" for="gt" id="gtlab">기준 온도 ℃</label><input id="gt" class="c" inputmode="decimal" value="0" autocomplete="off">
+   <label class="m" for="gp" id="gplab">기준 압력 kPa</label><input id="gp" class="c" inputmode="decimal" value="101.325" autocomplete="off"></div>
   <div class="chips" id="gpres"></div>
   <p class="src" id="gbasis"></p>
   <div class="row gmode" data-m="charge,density,sg"><label class="m" for="gz">압축계수 Z</label>
@@ -175,7 +175,7 @@ nav.many button{font-size:11.5px;padding:10px 1px}
 
 <script>
 'use strict';
-const SHELL_VER='2.0.7';
+const SHELL_VER='2.0.8';
 const $=i=>document.getElementById(i),E=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const fmtT=t=>new Date(t).toLocaleString('ko-KR',{hour12:false});
 const Lget=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
@@ -621,9 +621,9 @@ const gnum=s=>{const t=String(s??'').trim().replace(/,/g,'');return t===''?NaN:+
 const gkv=kv=>`<div class="scroll"><table>${kv.map(r=>`<tr><th style="width:42%">${E(r[0])}</th><td><b>${E(r[1])}</b>${r[2]?`<div class="m">${E(r[2])}</div>`:''}</td></tr>`).join('')}</table></div>`;
 const gtab=t=>`<h3>${E(t.title)}</h3><div class="scroll"><table><tr>${t.head.map(h=>`<th>${E(h)}</th>`).join('')}</tr>${t.rows.map(r=>`<tr>${r.map(c=>`<td>${E(c)}</td>`).join('')}</tr>`).join('')}</table></div>`;
 function gBasis(){
- const T=gnum($('gt').value),P=gnum($('gp').value);let x='';
+ const ch=GM==='charge',T=gnum($('gt').value),P=ch?101.325:gnum($('gp').value);let x='';
  if(isFinite(T)&&isFinite(P)&&P>0)x=` · 이 기준의 이상기체 몰부피 Vm = ${(8.314462618*(T+273.15)/P).toFixed(4)} L/mol`;
- $('gbasis').textContent='적용 기준 상태: '+($('gt').value||'?')+' ℃ · '+($('gp').value||'?')+' kPa'+x+' — Nm³ 의 기준은 자료·법규마다 다르므로 계산 전에 위 값을 확인하세요.';
+ $('gbasis').textContent='적용 기준 상태: '+($('gt').value||'?')+' ℃ · '+(ch?'101.325':($('gp').value||'?'))+' kPa'+x+' — Nm³ 의 기준은 자료·법규마다 다르므로 계산 전에 위 값을 확인하세요.';
 }
 function gMode(){
  document.querySelectorAll('#gm button').forEach(b=>b.classList.toggle('on',b.dataset.m===GM));
@@ -633,7 +633,9 @@ function gMode(){
  $('ghint').textContent=plain?'성분 이름과 값을 입력하세요. 물질명·CAS·화학식으로 찾을 수 있으며, 목록에 없어도 화학식만 알면 몰질량을 계산합니다. 이름은 전체를 정확히 입력하세요.'
   :GM==='charge'?'실린더 용적·충전 압력·충전 온도를 입력하고 성분(또는 혼합가스 조성)을 입력하세요. Z 를 비우면 이상기체로 계산하고 경고를 표시합니다.'
   :'성분을 2개 이상 넣고 마지막 성분의 농도를 비우면 잔량(100 − 나머지 합계)으로 계산합니다.';
- refresh('gr');gBasis();showOut('gas-out','');
+ const ch=GM==='charge';$('gp').hidden=$('gplab').hidden=ch;                      // 충전량 환산은 101.325 kPa 고정이라 압력 칸을 숨긴다
+$('gtlab').textContent=ch?'환산 기준 온도 ℃ (압력은 101.325 kPa 고정)':'기준 온도 ℃';
+refresh('gr');gBasis();showOut('gas-out','');
 }
 init.gas=async()=>{
  const G0=await mod('gas_calc');let names=[];try{names=JSON.parse(G0.gas_names())}catch(e){console.warn('가스 성분 목록을 불러오지 못했습니다:',e&&e.message)}
