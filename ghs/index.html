@@ -230,8 +230,9 @@ function suggest(text, limit){
 }
 function resolve(text){
   const q = norm(text); if(!q) return {st:'empty'};
-  const ex = COMPS.filter(c => c.terms.includes(q)); if(ex.length) return {st:'ok', c:ex[0]};
+  const ex = COMPS.filter(c => c.terms.includes(q)); if(ex.length > 1) return {st:'ambiguous', cands: ex}; if(ex.length) return {st:'ok', c:ex[0]};
   const pre = COMPS.filter(c => c.terms.some(t => t.startsWith(q)));
+  if(/\d/.test(q)) return {st:'unknown', cands: pre};   /* 화학식·CAS(숫자 포함)는 정확히 일치할 때만 선택 — 엔진(ghs_mixture_label.resolve_component)과 동일 */
   if(pre.length === 1) return {st:'ok', c:pre[0]};
   return {st: pre.length > 1 ? 'ambiguous' : 'unknown', cands: pre};
 }
