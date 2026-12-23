@@ -124,6 +124,10 @@ nav.many button{font-size:11.5px;padding:10px 1px}
  <div class="card"><div class="row"><input id="cq" class="n" placeholder="물질명(한글·영문), 화학식, CAS" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button class="b p" id="cgo">조회</button></div>
   <div class="chips" id="cg"></div><p class="src" id="ci"></p></div><div id="cout"></div></div></section>
 
+<section id="un"><div id="un-gate"></div><div id="un-ui" hidden>
+ <div class="card"><div class="row"><input id="uq" class="n" placeholder="UN번호(예: 1005), CAS, 물질명(한글·영문)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button class="b p" id="ugo">조회</button></div>
+  <div class="chips" id="ug"></div><p class="src" id="ui"></p></div><div id="uout"></div></div></section>
+
 <section id="det"><div id="det-gate"></div><div id="det-ui" hidden>
  <div class="card"><div class="row"><input id="dq" class="n" placeholder="물질명·CAS·품번"><input id="dc" class="c" placeholder="농도 50ppm"><button class="b p" id="dgo">검색</button></div></div>
  <details class="card"><summary>데이터 등록·갱신</summary><p>CSV 3개 (tube_specs, stock, cas_map)<br><input type="file" id="df" multiple accept=".csv"></p><p>DB에서 사양 갱신 (gastube.db)<br><input type="file" id="dbf" accept=".db"></p>
@@ -175,7 +179,7 @@ nav.many button{font-size:11.5px;padding:10px 1px}
 
 <script>
 'use strict';
-const SHELL_VER='2.0.9';
+const SHELL_VER='2.1.0';
 const $=i=>document.getElementById(i),E=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const fmtT=t=>new Date(t).toLocaleString('ko-KR',{hour12:false});
 const Lget=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
@@ -423,7 +427,7 @@ let PY=null,ENG=null,MODS={},SELFTEST={},ENGI={ms:0,files:0},B={/* 엔진 로드
 const needs={cas:['ct.cas','ct.bridge','data.cas'],det:['ct.detector','ct.bridge'],
              ate:['ct.ate','ct.bridge','ct.ghs','data.ghs','ct.cas','data.cas'],fl:['ct.bridge','data.flam'],
              gas:['ct.gas','ct.bridge','data.gas','ct.cas','data.cas'],
-             ghs:['ct.ghs','data.ghs']};
+             ghs:['ct.ghs','data.ghs'],un:['data.un']};
 function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error(src+' 를 불러오지 못했습니다'));document.head.append(s)})}
 async function engine(){
  if(ENG)return ENG;
@@ -445,7 +449,7 @@ async function engine(){
   ENGI.ms=Math.round(performance.now()-t0);ENGI.files=nfiles;return true})().catch(e=>{ENG=null;PY=null;throw e});   // 실패하면 다음 시도에서 처음부터 다시 기동
  return ENG}
 async function mod(name){
- const key={bridge:'ct.bridge',cas_local:'ct.cas',ghs_glue:'ct.ghs',gas_calc:'ct.gas'}[name];
+ const key={bridge:'ct.bridge',cas_local:'ct.cas',ghs_glue:'ct.ghs',gas_calc:'ct.gas',un_local:'data.un'}[name];
  const act=await kvGet('active',{});if(!act[key])throw new Error(`기능 패키지 ${key} 이(가) 등록되지 않았습니다.`);
  await engine();if(!MODS[name])MODS[name]=PY.pyimport(name);return MODS[name]}
 /* GHS 화면이 PY_READY 전에 window.py_* 를 호출해도 오류가 나지 않도록 하는 임시 응답 */
@@ -475,6 +479,7 @@ async function tabsFor(){
  const t=[['cas','CAS 조회'],['det','검지관'],['ate','ATE Mix']];
  if(act['ct.gas'])t.push(['gas','가스 계산']);
  if(act['data.flam'])t.push(['fl','가연성']);
+ if(act['data.un'])t.push(['un','UN번호']);
  t.push(['ghs','GHS 표지']);
  return t}
 async function gate(k){
@@ -538,6 +543,21 @@ async function local(q,auto){const hits=find(await allc(),q);
  if(hits.length){showOut('cout',card(`<p class="m">내장 DB ${hits.length}건 · CAS 번호를 누르면 복사됩니다</p>`+casRows(hits))+`<p class="m"><a href="#" id="onl">찾는 물질이 없나요? PubChem에서 조회 (인터넷 필요)</a></p>`);$('onl').onclick=e=>{e.preventDefault();run('cout',online)()};return true}
  if(auto)showOut('cout',card('<p class="m">내장 DB에 없습니다. [조회]를 누르면 PubChem에서 찾습니다.</p>'));return false}
 const init={};
+/* ───────── UN번호 목록: 내장 DB(data.un, 오프라인) ───────── */
+const unRows=r=>{
+ if(!r.rows.length)return '<p class="m">일치하는 UN번호·품명이 없습니다. UN번호(숫자), CAS 번호, 한글·영문 물질명의 일부를 입력해 보세요.</p>';
+ const cnt=`<p class="m">${r.total}건${r.total>r.shown?` 중 ${r.shown}건만 표시 — 검색어를 더 구체적으로 입력하세요`:''}</p>`;
+ return cnt+`<div class="scroll"><table><tr><th>UN</th><th>품명</th><th>Class</th><th>물질분류</th><th>분류코드</th><th>지침</th><th>CAS</th></tr>${r.rows.map(e=>`<tr><td><b>${E(e.un)}</b></td><td>${E(e.ko||e.en)}<div class="m">${E(e.ko&&e.en?e.en:'')}${e.pg?(e.ko&&e.en?' · ':'')+'원문 '+E(e.pg)+'쪽':''}</div></td><td>${E(e.cls)}</td><td>${E(e.cat)}${e.sub&&e.sub.length?`<div class="m">부: ${E(e.sub.join(' / '))}</div>`:''}</td><td>${E(e.code)}</td><td>${E((e.guide||[]).join(', '))}</td><td>${e.cas&&e.cas.length?E(e.cas.join(', ')):''}${e.cas_bad&&e.cas_bad.length?`<div class="wn m">원문 CAS 확인 필요: ${E(e.cas_bad.join(', '))}</div>`:''}</td></tr>`).join('')}</table></div>`};
+init.un=async()=>{
+ const U=await mod('un_local'),I=JSON.parse(U.info_json()),CL=JSON.parse(U.classes_json());
+ $('ui').innerHTML=`출처: ${E(I.source)} · ${E(I.edition)} · 수록 ${I.count}건(UN번호 ${I.unique_un}개). 서술문(특성 및 주의사항)은 수록하지 않았으니 원문 쪽 번호로 확인하세요. 선적·운송·비상대응의 근거로 쓰지 말고 현행 IMDG Code·ERG 등으로 확인하세요. 데이터 패키지 data.un 에서 읽음 · 검색은 모두 이 기기에서 실행됩니다.`;
+ const uch=sel=>{$('ug').innerHTML=CL.map(c=>`<button data-c="${E(c.key)}"${c.key==sel?' class="on"':''}>${E(c.label)} ${c.n}</button>`).join('')};
+ const draw=(q,c)=>{const r=JSON.parse(U.search_json(q,60,c||''));showOut('uout',card((c?`<p class="m">Class ${E(c)}${q?' · '+E(q):''}</p>`:'')+unRows(r)))};
+ let ut;$('uq').addEventListener('input',()=>{clearTimeout(ut);ut=setTimeout(()=>{const q=$('uq').value.trim();uch('');if(!q)return showOut('uout','');draw(q,'')},150)});
+ $('ugo').onclick=()=>{clearTimeout(ut);const q=$('uq').value.trim();uch('');if(!q)return showOut('uout','');draw(q,'')};
+ $('ug').onclick=e=>{const c=e.target.dataset&&e.target.dataset.c;if(!c)return;clearTimeout(ut);uch(c);draw($('uq').value.trim(),c)};
+ uch('')};
+
 init.cas=async()=>{
  const C=await mod('cas_local');await cinfo();
  let ct;$('cq').addEventListener('input',()=>{clearTimeout(ct);ct=setTimeout(async()=>{const q=$('cq').value.trim();chips('');if(!q)return showOut('cout','');local(q,true)},150)});
@@ -706,6 +726,8 @@ $('st').onclick=async()=>{
     rows.push(['GHS 분류',c.args[0].slice(0,70),got===c.expect,Math.round(performance.now()-t)+' ms'])}}
   if(C&&act['data.cas']){const M=await mod('cas_local');for(const c of C.cases){const r=JSON.parse(M.search(c.args[0],c.args[1]));rows.push(['CAS 검색',c.args.join(' | '),r.length>0,r.length+'건'])}}
   if(act['data.flam']){const B=await mod('bridge');try{await PY.loadPackage('sqlite3');const g=JSON.parse(B.gases());rows.push(['가연성','gases()',g.length>0,g.length+'종'])}catch(e){rows.push(['가연성','gases()',false,'ERR'])}}
+  if(act['data.un']){const Un=await mod('un_local');
+   for(const[q,un]of[['1005','1005'],['UN 1049','1049'],['7782-50-5','1017'],['염소','1017']]){const r=JSON.parse(Un.search_json(q,5,''));rows.push(['UN번호 목록',q,r.rows.some(x=>x.un===un),r.total+'건'])}}
   const GS=SELFTEST['ct.gas'];
   if(GS&&act['ct.gas']&&act['data.gas']){const Gc=await mod('gas_calc');for(const c of GS.cases){const t=performance.now();let got;try{got=Gc[c.call](...c.args)}catch(e){got='ERR '+e.message}
     rows.push(['가스 계산',String(c.args[0]).slice(0,70),got===c.expect,Math.round(performance.now()-t)+' ms'])}}
